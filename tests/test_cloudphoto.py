@@ -6,7 +6,6 @@ from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
-from botocore.exceptions import ClientError
 from cloudphoto_src import cli, site
 from cloudphoto_src.storage import Archive, prefix
 
@@ -14,7 +13,7 @@ from cloudphoto_src.storage import Archive, prefix
 class Memory:
     def __init__(self):
         self.items = {}
-        self.policy = None
+        self.acls = {}
 
     def get_paginator(self, operation):
         assert operation == "list_objects_v2"
@@ -25,7 +24,8 @@ class Memory:
             if k.startswith(Prefix):
                 yield {"Contents": [{"Key": k}]}
 
-    def put_object(self, Bucket, Key, Body, ContentType):
+    def put_object(self, Bucket, Key, Body, ContentType, ACL="private"):
+        self.acls[Key] = ACL
         self.items[Key] = Body if isinstance(Body, bytes) else Body.read()
 
     def get_object(self, Bucket, Key):
@@ -34,13 +34,8 @@ class Memory:
     def delete_object(self, Bucket, Key):
         del self.items[Key]
 
-    def get_bucket_policy(self, Bucket):
-        if not self.policy:
-            raise ClientError({"Error": {"Code": "NoSuchBucketPolicy"}}, "GetBucketPolicy")
-        return {"Policy": self.policy}
-
-    def put_bucket_policy(self, Bucket, Policy):
-        self.policy = Policy
+    def put_object_acl(self, Bucket, Key, ACL):
+        self.acls[Key] = ACL
 
     def put_bucket_website(self, Bucket, WebsiteConfiguration):
         self.website = WebsiteConfiguration
@@ -84,7 +79,7 @@ class TestArchive(unittest.TestCase):
         self.assertIn("Фотоархив пустой.", self.store.items["index.html"].decode())
         self.assertIn("Ошибка при доступе", self.store.items["error.html"].decode())
         self.assertEqual(self.store.website["IndexDocument"]["Suffix"], "index.html")
-        self.assertIn("s3:GetObject", self.store.policy)
+        self.assertEqual(self.store.acls["index.html"], "public-read")
 
     def test_scan_sort_and_paging(self):
         for name in ["Я", "апрель", "Январь", "Z", "a", "A", "A.", ".."]:
@@ -142,7 +137,8 @@ class TestArchive(unittest.TestCase):
         body = self.store.items["album1.html"].decode()
         self.assertIn('data-title="фото &amp; #1%.JPEG"', body)
         self.assertIn("%20%26%20%231%25.JPEG", body)
-        self.assertEqual(self.store.policy.count("CloudphotoPublicRead"), 1)
+        for key in ["album1.html", "error.html", prefix(name) + filename]:
+            self.assertEqual(self.store.acls[key], "public-read")
 
     def test_error_on_remote_failure(self):
         (self.root / "a.jpg").write_bytes(b"a")

@@ -37,6 +37,12 @@ resource "yandex_storage_bucket" "photos" {
   folder_id     = var.folder_id
   force_destroy = false
 
+  anonymous_access_flags {
+    read        = true
+    list        = false
+    config_read = false
+  }
+
   website {
     index_document = "index.html"
     error_document = "error.html"

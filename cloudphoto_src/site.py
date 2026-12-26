@@ -1,10 +1,8 @@
 """Статические страницы фотоархива. Имя объекта и URL кодируются раздельно."""
-import json
 import re
 from html import escape
 from urllib.parse import quote
 
-from botocore.exceptions import ClientError
 from .storage import prefix
 
 TITLE = "Фотоархив"
@@ -57,21 +55,6 @@ def album(name, photos):
 
 def configure(archive):
     s3, bucket = archive.s3, archive.bucket
-    try:
-        policy = json.loads(s3.get_bucket_policy(Bucket=bucket)["Policy"])
-    except ClientError as error:
-        if error.response["Error"]["Code"] not in ("NoSuchBucketPolicy", "NoSuchPolicy", "404"):
-            raise
-        policy = {"Version": "2012-10-17", "Statement": []}
-    statements = policy["Statement"]
-    if isinstance(statements, dict):
-        statements = [statements]
-    sid = "CloudphotoPublicRead"
-    policy["Statement"] = [s for s in statements if s.get("Sid") != sid] + [{
-        "Sid": sid, "Effect": "Allow", "Principal": "*",
-        "Action": "s3:GetObject", "Resource": f"arn:aws:s3:::{bucket}/*",
-    }]
-    s3.put_bucket_policy(Bucket=bucket, Policy=json.dumps(policy))
     s3.put_bucket_website(Bucket=bucket, WebsiteConfiguration={
         "IndexDocument": {"Suffix": "index.html"}, "ErrorDocument": {"Key": "error.html"}
     })
@@ -84,9 +67,13 @@ def publish(archive):
     mime = "text/html; charset=utf-8"
     for i, name in enumerate(names, 1):
         key = f"album{i}.html"
-        archive.put(key, album(name, archive.photos(name)), mime)
+        photos = archive.photos(name)
+        for filename in photos:
+            archive.s3.put_object_acl(Bucket=archive.bucket, Key=prefix(name) + filename,
+                                      ACL="public-read")
+        archive.put(key, album(name, photos), mime, public=True)
         stale.discard(key)
-    archive.put("error.html", page(TITLE, "Ошибка", ERROR), mime)
-    archive.put("index.html", index(names), mime)
+    archive.put("error.html", page(TITLE, "Ошибка", ERROR), mime, public=True)
+    archive.put("index.html", index(names), mime, public=True)
     for key in stale:
         archive.remove(key)

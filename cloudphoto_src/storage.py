@@ -65,8 +65,9 @@ class Archive:
         names = (k[len(start):] for k in keys)
         return ordered(n for n in names if "/" not in n and jpeg(n))
 
-    def put(self, key, body, mime):
-        self.s3.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=mime)
+    def put(self, key, body, mime, public=False):
+        opts = {"ACL": "public-read"} if public else {}
+        self.s3.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=mime, **opts)
 
     def upload(self, album, directory):
         root = Path(directory)
