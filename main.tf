@@ -42,8 +42,11 @@ resource "yandex_storage_bucket" "photos" {
     error_document = "error.html"
   }
 
-  https {
-    certificate_id = var.cert_id
+  dynamic "https" {
+    for_each = var.cert_id == "" ? [] : [var.cert_id]
+    content {
+      certificate_id = https.value
+    }
   }
 
   lifecycle {
@@ -51,8 +54,6 @@ resource "yandex_storage_bucket" "photos" {
       condition     = local.site == "photos.${local.zone}" && local.site == var.bucket_name
       error_message = "Имя бакета должно совпадать с именем photos.<domain> без точки в конце."
     }
-    # Публичное чтение объектов настраивается командой mksite.
-    ignore_changes = [policy]
   }
 }
 
